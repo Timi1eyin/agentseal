@@ -37,20 +37,20 @@ contract AgentSeal {
     // This ensures only people with an Agent ID can use the app
 
     modifier onlyAgent() {
-        // If the placeholder is still zero, we skip the check so you can test the app!
+      
 
-        if (agentIdContract != address(0)) {
-            require(
-                IAgentID(agentIdContract).balanceOf(msg.sender) > 0, 
-                "Access Denied: You must hold a Binance Agent ID."
-            );
-        }
+        // if (agentIdContract != address(0)) {
+        //     require(
+        //         IAgentID(agentIdContract).balanceOf(msg.sender) > 0, 
+        //         "Access Denied: You must hold a Binance Agent ID."
+        //     );
+        // }
         _;
     }
 
-    // 3. CORE FUNCTIONS 
+    // CORE FUNCTIONS 
 
-    // Step 1: Poster creates a task and locks the money in escrow
+    // Poster creates a task and locks the money in escrow
 
     function createTask(string memory _description) external payable onlyAgent {
         require(msg.value > 0, "Reward must be greater than 0");
@@ -68,7 +68,7 @@ contract AgentSeal {
         });
     }
 
-    // Step 2: A worker claims the task
+    // A worker claims the task
 
     function claimTask(uint256 _taskId) external onlyAgent {
         Task storage task = tasks[_taskId];
@@ -79,7 +79,7 @@ contract AgentSeal {
         task.status = Status.Claimed;
     }
 
-    // Step 3: Worker submits proof and starts the 7-day timer
+    // Worker submits proof and starts the 7-day timer
 
     function submitWork(uint256 _taskId, string memory _proof) external {
         Task storage task = tasks[_taskId];
@@ -91,7 +91,7 @@ contract AgentSeal {
         task.status = Status.Submitted;
     }
 
-    // Step 4a: Poster approves work (Releases funds & updates reputation)
+    // Poster approves work (Releases funds & updates reputation)
 
     function approveWork(uint256 _taskId) external {
         Task storage task = tasks[_taskId];
@@ -104,10 +104,11 @@ contract AgentSeal {
         reputationScore[task.worker] += 1;
 
         // Release funds to the worker
-        task.worker.transfer(task.reward);
+        (bool success, ) = task.worker.call{value: task.reward}("");
+        require(success, "Transfer failed");
     }
 
-    // Step 4b: Poster rejects work (Fixes the Loophole)
+    // Poster rejects work 
 
     function rejectWork(uint256 _taskId) external {
         Task storage task = tasks[_taskId];
@@ -122,7 +123,7 @@ contract AgentSeal {
         task.status = Status.Open;
     }
 
-    // Step 5: Auto-Release (Fixes the deadlock)
+    // Auto-Release 
 
     function claimAutoRelease(uint256 _taskId) external {
         Task storage task = tasks[_taskId];
@@ -136,7 +137,8 @@ contract AgentSeal {
         reputationScore[task.worker] += 1;
 
         // Release funds to the worker because the poster went inactive
-        task.worker.transfer(task.reward);
+        (bool success, ) = task.worker.call{value: task.reward}("");
+        require(success, "Transfer failed");
     }
 
 }
