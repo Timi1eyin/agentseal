@@ -20,7 +20,7 @@ contract AgentSeal {
         uint256 id;
         address payable poster;
         address payable worker;
-        uint 256 reward;
+        uint256 reward;
         string description;
         string proof;
         Status status;
@@ -115,7 +115,7 @@ contract AgentSeal {
         require(task.status == Status.Submitted, "Work must be submitted first");
 
         // Reset task to Open so someone else can do it
-        
+
         task.worker = payable(address(0));
         task.proof = "";
         task.submittedAt = 0;
