@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentSeal - Escrow Task Board</title>
+    <!-- We are importing Ethers.js directly from a CDN so we don't need Node.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #0b0e14; color: white; padding: 20px; }
+        .container { max-width: 600px; margin: auto; background: #1e2329; padding: 20px; border-radius: 10px; }
+        h1 { color: #f0b90b; text-align: center; } /* Binance Yellow */
+        button { background: #f0b90b; color: black; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px;}
+        button:hover { background: #d8a400; }
+        input { width: 100%; padding: 10px; margin: 10px 0; border-radius: 5px; border: 1px solid #333; background: #0b0e14; color: white; box-sizing: border-box;}
+        .status { margin-top: 20px; padding: 10px; background: #2b3139; border-radius: 5px; word-wrap: break-word; font-size: 14px;}
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>AgentSeal</h1>
+    <p style="text-align: center;">Agent ID-gated Escrow Task Board</p>
+
+    <!-- Connect Wallet -->
+    <button id="connectBtn" onclick="connectWallet()">Connect MetaMask</button>
+
+    
+    <div id="appUI" style="display: none;">
+        <h3>Create a New Task</h3>
+        <input type="text" id="taskDesc" placeholder="Task description (e.g., Follow me on X)">
+        <input type="text" id="taskReward" placeholder="Reward in tBNB (e.g., 0.1)">
+        <button onclick="createTask()">Lock Funds & Create Task</button>
+        
+        <div id="statusBox" class="status">Status: Ready</div>
+    </div>
+</div>
+
+<script>
+    // CONFIGURATION 
+    const contractAddress = "0x4C37f2CcC14eE822274092a637D8137Edede1067";
+    
+    
+    const abi = [
+        "function createTask(string memory _description) external payable",
+        "function taskCount() public view returns (uint256)"
+    ];
+
+    let provider;
+    let signer;
+    let contract;
+
+    async function connectWallet() {
+        if (typeof window.ethereum !== 'undefined') {
+            try {
+                // Request account access
+                await window.ethereum.request({ method: 'eth_requestAccounts' });
+                
+                // Set up Ethers.js
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+                contract = new ethers.Contract(contractAddress, abi, signer);
+
+                // UI Updates
+                document.getElementById('connectBtn').style.display = 'none';
+                document.getElementById('appUI').style.display = 'block';
+                document.getElementById('statusBox').innerText = "Status: Wallet Connected!";
+            } catch (error) {
+                alert("Connection failed: " + error.message);
+            }
+        } else {
+            alert("MetaMask is not installed! Please install it.");
+        }
+    }
+
+    async function createTask() {
+        const description = document.getElementById('taskDesc').value;
+        const rewardInput = document.getElementById('taskReward').value;
+
+        if (!description || !rewardInput) {
+            alert("Please fill in both fields.");
+            return;
+        }
+
+        try {
+            document.getElementById('statusBox').innerText = "Status: Waiting for MetaMask confirmation...";
+            
+            // Convert the reward to Wei (the smallest unit of BNB)
+            const rewardWei = ethers.utils.parseEther(rewardInput);
+
+            // Call the smart contract function
+            const tx = await contract.createTask(description, { value: rewardWei });
+            
+            document.getElementById('statusBox').innerText = "Status: Transaction pending... waiting for block confirmation.";
+            
+            // Wait for the transaction to be mined
+            await tx.wait();
+            
+            document.getElementById('statusBox').innerText = "✅ Success! Task created and funds locked in escrow.";
+            document.getElementById('taskDesc').value = "";
+            document.getElementById('taskReward').value = "";
+
+        } catch (error) {
+            console.error(error);
+            document.getElementById('statusBox').innerText = "❌ Error: " + (error.reason || error.message);
+        }
+    }
+</script>
+</body>
+</html>

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-// This is a minimal interface to check if a user holds an Agent ID NFT.
-// We use a standard ERC721 balance check.
+// NEW: Import ReentrancyGuard from OpenZeppelin for security
+import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
+
 interface IAgentID {
     function balanceOf(address owner) external view returns (uint256 balance);
 }
 
-contract AgentSeal {
-    // STATE VARIABLES
-
+// NEW: Inherit from ReentrancyGuard
+contract AgentSeal is ReentrancyGuard {
+    
     address public agentIdContract = 0x8004A818BFB912233c491871b3d84c89A494BD9e;
-
     uint256 public constant REVIEW_PERIOD = 7 days;
     uint256 public taskCount = 0;
-    enum Status { Open, Claimed, Submitted, Completed, Rejected }
+
+    enum Status { Open, Claimed, Submitted, Completed, Cancelled }
 
     struct Task {
         uint256 id;
@@ -24,21 +25,23 @@ contract AgentSeal {
         string description;
         string proof;
         Status status;
+        uint256 claimedAt; // NEW: To track abandoned tasks
         uint256 submittedAt;
     }
-    // Store all tasks in a mapping
+
     mapping(uint256 => Task) public tasks;
-    
-    // Store the on-chain reputation of each worker address
     mapping(address => uint256) public reputationScore;
 
-    // MODIFIERS
-    
-    // This ensures only people with an Agent ID can use the app
+    // NEW: Events to notify the frontend
+    event TaskCreated(uint256 indexed id, address indexed poster, uint256 reward);
+    event TaskClaimed(uint256 indexed id, address indexed worker);
+    event WorkSubmitted(uint256 indexed id, string proof);
+    event WorkApproved(uint256 indexed id, address indexed worker, uint256 reward);
+    event WorkRejected(uint256 indexed id);
+    event TaskCancelled(uint256 indexed id);
 
     modifier onlyAgent() {
-      
-
+        // Commented out for testing
         // if (agentIdContract != address(0)) {
         //     require(
         //         IAgentID(agentIdContract).balanceOf(msg.sender) > 0, 
@@ -47,10 +50,6 @@ contract AgentSeal {
         // }
         _;
     }
-
-    // CORE FUNCTIONS 
-
-    // Poster creates a task and locks the money in escrow
 
     function createTask(string memory _description) external payable onlyAgent {
         require(msg.value > 0, "Reward must be greater than 0");
@@ -64,11 +63,25 @@ contract AgentSeal {
             description: _description,
             proof: "",
             status: Status.Open,
+            claimedAt: 0,
             submittedAt: 0
         });
+
+        emit TaskCreated(taskCount, msg.sender, msg.value); // NEW
     }
 
-    // A worker claims the task
+    // NEW: Poster can cancel if no one has claimed the task yet
+    function cancelTask(uint256 _taskId) external nonReentrant {
+        Task storage task = tasks[_taskId];
+        require(task.poster == msg.sender, "Only poster can cancel");
+        require(task.status == Status.Open, "Task is already claimed or completed");
+
+        task.status = Status.Cancelled;
+        (bool success, ) = task.poster.call{value: task.reward}("");
+        require(success, "Refund failed");
+
+        emit TaskCancelled(_taskId);
+    }
 
     function claimTask(uint256 _taskId) external onlyAgent {
         Task storage task = tasks[_taskId];
@@ -77,9 +90,26 @@ contract AgentSeal {
 
         task.worker = payable(msg.sender);
         task.status = Status.Claimed;
+        task.claimedAt = block.timestamp; // NEW: Start abandoned timer
+
+        emit TaskClaimed(_taskId, msg.sender); // NEW
     }
 
-    // Worker submits proof and starts the 7-day timer
+    // NEW: Poster can reclaim funds if the worker disappears for 7 days
+    function reclaimAbandonedTask(uint256 _taskId) external nonReentrant {
+        Task storage task = tasks[_taskId];
+        require(task.poster == msg.sender, "Only poster can reclaim");
+        require(task.status == Status.Claimed, "Task is not in claimed state");
+        require(block.timestamp >= task.claimedAt + REVIEW_PERIOD, "Worker still has time");
+
+        task.status = Status.Cancelled;
+        task.worker = payable(address(0));
+
+        (bool success, ) = task.poster.call{value: task.reward}("");
+        require(success, "Refund failed");
+
+        emit TaskCancelled(_taskId);
+    }
 
     function submitWork(uint256 _taskId, string memory _proof) external {
         Task storage task = tasks[_taskId];
@@ -87,58 +117,49 @@ contract AgentSeal {
         require(task.status == Status.Claimed, "Task must be claimed first");
 
         task.proof = _proof;
-        task.submittedAt = block.timestamp; // Starts the timer
+        task.submittedAt = block.timestamp; 
         task.status = Status.Submitted;
+
+        emit WorkSubmitted(_taskId, _proof); // NEW
     }
 
-    // Poster approves work (Releases funds & updates reputation)
-
-    function approveWork(uint256 _taskId) external {
+    function approveWork(uint256 _taskId) external nonReentrant {
         Task storage task = tasks[_taskId];
         require(task.poster == msg.sender, "Only the poster can approve");
         require(task.status == Status.Submitted, "Work must be submitted first");
 
         task.status = Status.Completed;
-        
-        // Update Reputation tied to the worker's Agent ID/Wallet
         reputationScore[task.worker] += 1;
 
-        // Release funds to the worker
         (bool success, ) = task.worker.call{value: task.reward}("");
         require(success, "Transfer failed");
-    }
 
-    // Poster rejects work 
+        emit WorkApproved(_taskId, task.worker, task.reward); // NEW
+    }
 
     function rejectWork(uint256 _taskId) external {
         Task storage task = tasks[_taskId];
         require(task.poster == msg.sender, "Only the poster can reject");
         require(task.status == Status.Submitted, "Work must be submitted first");
 
-        // Reset task to Open so someone else can do it
-
         task.worker = payable(address(0));
         task.proof = "";
         task.submittedAt = 0;
-        task.status = Status.Open;
+        task.status = Status.Open; // Resets to open for someone else
+
+        emit WorkRejected(_taskId); // NEW
     }
 
-    // Auto-Release 
-
-    function claimAutoRelease(uint256 _taskId) external {
+    function claimAutoRelease(uint256 _taskId) external nonReentrant {
         Task storage task = tasks[_taskId];
         require(task.worker == msg.sender, "Only the worker can claim");
         require(task.status == Status.Submitted, "Work is not submitted");
         require(block.timestamp >= task.submittedAt + REVIEW_PERIOD, "Review period is still active");
 
         task.status = Status.Completed;
-        
-        // Update Reputation
         reputationScore[task.worker] += 1;
 
-        // Release funds to the worker because the poster went inactive
         (bool success, ) = task.worker.call{value: task.reward}("");
         require(success, "Transfer failed");
     }
-
 }
