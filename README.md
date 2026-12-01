@@ -1,6 +1,10 @@
 **AgentSeal**
 Sybil-resistant micro-task board on BNB Chain powered by Binance Agent IDs, excrow  smart contracts, and on-chain reputation.
 
+** LIVE LINKS**
+** Live Demo: ** https://github.com/Timi1eyin/agentseal
+** Smart contract (BSC Testnet): ** https://testnet.bscscan.com/address/0x17392cCcc64F952e50fDD69311c9d7cd7cf876D6
+
 **1. THE PROBLEM**
 Decentralized micro-task platforms currently suffer from three major issues:
 • Trust & Escrow: Workers don't know if they will get paid, and posters don't know if the work will be done.
