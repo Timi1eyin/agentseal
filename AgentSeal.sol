@@ -9,7 +9,7 @@ interface IAgentID {
 
 contract AgentSeal is ReentrancyGuard {
     
-    address public agentIdContract = 0x8004A818BFB912233c491871b3d84c89A494BD9e;
+    address public agentIdContract = 0x24D0A2106AC3Ebf7d770d19f4aF0a5149ebe5B2a;
     address public owner;
     
     // SECURITY
