@@ -240,6 +240,61 @@
         .task-reward { color: var(--binance-yellow); font-weight: 600; font-size: 16px; transition: transform 0.3s var(--ease-spring), text-shadow 0.3s; display: inline-block; }
         .task-item:hover .task-reward { transform: scale(1.08); text-shadow: 0 0 14px rgba(252,213,53,0.5); }
 
+        /* ---------- Task Proof / Notes ---------- */
+        .task-proof {
+            margin: 0 0 15px; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; word-break: break-word;
+            background: rgba(30, 136, 229, 0.06); border: 1px solid rgba(30, 136, 229, 0.25); color: var(--text-main);
+            position: relative; z-index: 1;
+        }
+        .task-proof-label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 4px; }
+        .task-proof a { color: var(--blue); text-decoration: none; }
+        .task-proof a:hover { text-decoration: underline; }
+        .task-note { margin-top: 12px; font-size: 12px; color: var(--text-muted); font-style: italic; position: relative; z-index: 1; }
+
+        /* Keep cards at full height inside the scrollable list (otherwise flex squashes them and hides the buttons) */
+        .task-list > .task-item, .task-list > .skeleton { flex-shrink: 0; }
+
+        /* ---------- Task Action Buttons ---------- */
+        .task-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: stretch; position: relative; z-index: 1; }
+        .task-actions .proof-input { flex: 1 1 220px; width: auto; padding: 10px 12px; font-size: 13px; }
+
+        .btn-action {
+            --spin: #fff;
+            position: relative; overflow: hidden; isolation: isolate;
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            flex: 1 1 auto; min-width: 120px; padding: 10px 18px;
+            border: 1px solid transparent; border-radius: 8px;
+            font-size: 13px; font-weight: 600; cursor: pointer;
+            transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.25s var(--ease-spring), box-shadow 0.25s, opacity 0.2s;
+        }
+        .btn-action:hover { transform: translateY(-2px); }
+        .btn-action:active { transform: scale(0.97); }
+        .btn-action:focus-visible { outline: 2px solid var(--binance-yellow); outline-offset: 2px; }
+
+        .btn-claim { --spin: #000; background-color: var(--binance-yellow); color: #000; }
+        .btn-claim:hover { background-color: var(--binance-yellow-hover); box-shadow: 0 8px 20px rgba(252, 213, 53, 0.3); }
+
+        .btn-submit { background-color: var(--blue); color: #fff; flex: 0 0 auto; }
+        .btn-submit:hover { background-color: #1976d2; box-shadow: 0 8px 20px rgba(30, 136, 229, 0.3); }
+
+        .btn-approve { background-color: var(--green); color: #fff; }
+        .btn-approve:hover { background-color: #26a874; box-shadow: 0 8px 20px rgba(46, 189, 133, 0.3); }
+
+        .btn-reject { --spin: var(--red); background-color: rgba(246, 70, 93, 0.1); color: var(--red); border-color: rgba(246, 70, 93, 0.45); }
+        .btn-reject:hover { background-color: var(--red); color: #fff; box-shadow: 0 8px 20px rgba(246, 70, 93, 0.3); }
+
+        .btn-action:disabled { opacity: 0.55; cursor: not-allowed; pointer-events: none; transform: none; box-shadow: none; }
+        .btn-action.loading { opacity: 1; color: transparent; pointer-events: none; }
+        .btn-action.loading::after {
+            content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+            border: 2px solid rgba(128, 128, 128, 0.35); border-top-color: var(--spin); border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+
+        @media (max-width: 480px) {
+            .btn-action, .btn-submit { flex: 1 1 100%; }
+        }
+
         /* Skeleton loaders */
         .skeleton { height: 118px; border-radius: 8px; border: 1px solid var(--border);
             background: linear-gradient(90deg, var(--bg) 0%, #161a21 40%, #1f242c 50%, #161a21 60%, var(--bg) 100%);
@@ -348,14 +403,39 @@
     // PASTE YOUR FINAL CONTRACT ADDRESS HERE
     const contractAddress = "0x17392cCcc64F952e50fDD69311c9d7cd7cf876D6";
 
+    // Escrow action function names — EDIT HERE ONLY if your contract uses different names.
+    // (On connect, the page checks the deployed bytecode and warns if any of these are missing.)
+    const ESCROW_FUNCTIONS = {
+        claim:   "claimTask",    // claimTask(uint256 _taskId)
+        submit:  "submitWork",   // submitWork(uint256 _taskId, string _proof)
+        approve: "approveWork",  // approveWork(uint256 _taskId)
+        reject:  "rejectWork"    // rejectWork(uint256 _taskId)
+    };
+
     const abi = [
         "function createTask(string memory _description) external payable",
         "function taskCount() public view returns (uint256)",
-        "function tasks(uint256) public view returns (uint256 id, address poster, address worker, uint256 reward, string description, string proof, uint8 status, uint256 claimedAt, uint256 submittedAt)"
+        "function tasks(uint256) public view returns (uint256 id, address poster, address worker, uint256 reward, string description, string proof, uint8 status, uint256 claimedAt, uint256 submittedAt)",
+        `function ${ESCROW_FUNCTIONS.claim}(uint256 _taskId) external`,
+        `function ${ESCROW_FUNCTIONS.submit}(uint256 _taskId, string memory _proof) external`,
+        `function ${ESCROW_FUNCTIONS.approve}(uint256 _taskId) external`,
+        `function ${ESCROW_FUNCTIONS.reject}(uint256 _taskId) external`
     ];
+
+    // Must match the Status enum order in the contract
+    const STATUS = { OPEN: 0, CLAIMED: 1, SUBMITTED: 2, COMPLETED: 3, CANCELLED: 4, DISPUTED: 5 };
+
+    const ACTION_SUCCESS = {
+        claim:   "✅ Task claimed! Submit your proof when done.",
+        submit:  "✅ Proof submitted for review!",
+        approve: "✅ Task approved — funds released to the worker!",
+        reject:  "Submission rejected — task reopened for other workers."
+    };
 
     let provider, signer, contract;
     let toastTimer;
+    let currentAccount = null; // lowercase address of the connected wallet
+    let loadToken = 0;         // prevents overlapping loadTasks() calls from duplicating cards
 
     // Escape on-chain text before inserting into the page (prevents script injection via task descriptions)
     function escapeHtml(value) {
@@ -390,6 +470,7 @@
                 contract = new ethers.Contract(contractAddress, abi, signer);
 
                 const address = await signer.getAddress();
+                currentAccount = address.toLowerCase();
 
                 // Update UI
                 document.getElementById('connectBtn').style.display = 'none';
@@ -402,6 +483,7 @@
                 document.getElementById('taskListPanel').style.display = 'block';
 
                 loadTasks();
+                verifyEscrowFunctions();
             } catch (error) { showToast("Connection failed.", "error"); }
         } else { showToast("MetaMask not installed.", "error"); }
     }
@@ -442,11 +524,13 @@
     }
 
     async function loadTasks() {
+        const myLoad = ++loadToken;
         const taskListDiv = document.getElementById('taskList');
         // shimmering placeholders while the chain is queried
         taskListDiv.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
 
         const count = await contract.taskCount();
+        if (myLoad !== loadToken) return; // a newer load has started
         taskListDiv.innerHTML = "";
 
         if (count == 0) {
@@ -460,6 +544,7 @@
         let index = 0;
         for (let i = count; i >= 1; i--) {
             const task = await contract.tasks(i);
+            if (myLoad !== loadToken) return; // a newer load has started
 
             const card = document.createElement('div');
             card.className = `task-item status-${statusNames[task.status]}`;
@@ -470,20 +555,165 @@
                     <span class="badge ${statusNames[task.status]}">${statusLabels[task.status]}</span>
                 </div>
                 <div class="task-desc">${escapeHtml(task.description)}</div>
+                ${renderProof(task)}
                 <div class="task-meta">
                     <span>Poster: ${task.poster.substring(0,6)}...${task.poster.substring(38)}</span>
+                    ${task.worker !== ethers.constants.AddressZero ? `<span>Worker: ${task.worker.substring(0,6)}...${task.worker.substring(38)}</span>` : ""}
                     <span class="task-reward">${ethers.utils.formatEther(task.reward)} tBNB</span>
                 </div>
+                ${renderTaskActions(task)}
             `;
             taskListDiv.appendChild(card);
             index++;
         }
     }
 
+    // ---------- Escrow Actions (Claim / Submit / Approve / Reject) ----------
+
+    // Proof box shown once a worker has submitted (escaped; only http(s) links are clickable)
+    function renderProof(task) {
+        if (!task.proof) return "";
+        const safe = escapeHtml(task.proof);
+        const body = /^https?:\/\//i.test(task.proof)
+            ? `<a href="${safe}" target="_blank" rel="noopener noreferrer">${safe}</a>`
+            : safe;
+        return `<div class="task-proof"><span class="task-proof-label">Submitted Proof</span>${body}</div>`;
+    }
+
+    // Decide which buttons to show based on task status + who is connected
+    function renderTaskActions(task) {
+        if (!currentAccount) return "";
+
+        const id = task.id.toString();
+        const status = Number(task.status);
+        const isPoster = task.poster.toLowerCase() === currentAccount;
+        const isWorker = task.worker.toLowerCase() === currentAccount;
+        const note = (text) => `<div class="task-note">${text}</div>`;
+
+        switch (status) {
+            case STATUS.OPEN:
+                if (isPoster) return note("Your task — waiting for a worker to claim it.");
+                return `<div class="task-actions">
+                            <button type="button" class="btn-action btn-claim" data-action="claim" data-id="${id}">Claim Task</button>
+                        </div>`;
+
+            case STATUS.CLAIMED:
+                if (isWorker) return `<div class="task-actions">
+                            <input type="text" id="proof-${id}" class="form-control proof-input" placeholder="Proof of completion (link, tx hash, handle...)">
+                            <button type="button" class="btn-action btn-submit" data-action="submit" data-id="${id}">Submit Proof</button>
+                        </div>`;
+                if (isPoster) return note("Claimed — waiting for the worker to submit proof.");
+                return "";
+
+            case STATUS.SUBMITTED:
+                if (isPoster) return `<div class="task-actions">
+                            <button type="button" class="btn-action btn-approve" data-action="approve" data-id="${id}">Approve & Release</button>
+                            <button type="button" class="btn-action btn-reject" data-action="reject" data-id="${id}">Reject</button>
+                        </div>`;
+                if (isWorker) return note("Proof submitted — awaiting the poster's review.");
+                return "";
+
+            default: // Completed, Cancelled, Disputed: no actions
+                return "";
+        }
+    }
+
+    // Pull a readable message out of an ethers / MetaMask error
+    function getErrorMessage(error) {
+        if (error && (error.code === 4001 || error.code === "ACTION_REJECTED")) return "Transaction rejected in wallet.";
+        let reason = (error && (error.reason || (error.error && error.error.message) || (error.data && error.data.message))) || "";
+        reason = String(reason).replace(/^execution reverted:?\s*/i, "");
+        const full = ((error && error.message) || "") + " " + reason;
+        if (full.includes("Access Denied")) return "Access Denied: You must hold a Binance Agent ID.";
+        return reason || "Transaction failed";
+    }
+
+    async function handleTaskAction(action, id, btn) {
+        const fnName = ESCROW_FUNCTIONS[action];
+        if (!fnName || !contract) return;
+
+        const card = btn.closest('.task-item');
+        const controls = card.querySelectorAll('.btn-action, .proof-input');
+        let args = [id];
+
+        if (action === 'submit') {
+            const input = document.getElementById(`proof-${id}`);
+            const proof = input ? input.value.trim() : "";
+            if (!proof) {
+                shakeField(`proof-${id}`);
+                return showToast("Please enter your proof of completion", "error");
+            }
+            args = [id, proof];
+        }
+
+        controls.forEach(el => el.disabled = true);
+        btn.classList.add('loading');
+
+        try {
+            showToast("Waiting for MetaMask confirmation...", "");
+            const tx = await contract[fnName](...args);
+            showToast("Transaction pending...", "");
+            await tx.wait();
+            showToast(ACTION_SUCCESS[action], "success");
+            loadTasks();
+        } catch (error) {
+            showToast("❌ Error: " + getErrorMessage(error), "error");
+        } finally {
+            controls.forEach(el => el.disabled = false);
+            btn.classList.remove('loading');
+        }
+    }
+
+    // One delegated listener handles every action button (cards are re-rendered on each load)
+    document.getElementById('taskList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-action[data-action]');
+        if (!btn) return;
+        handleTaskAction(btn.dataset.action, btn.dataset.id, btn);
+    });
+
+    // Enter key in a proof field submits it
+    document.getElementById('taskList').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !e.target.classList.contains('proof-input')) return;
+        const btn = e.target.parentElement.querySelector('.btn-action[data-action="submit"]');
+        if (btn && !btn.disabled) btn.click();
+    });
+
+    // Sanity check: warn if the deployed contract lacks any of the escrow functions above
+    async function verifyEscrowFunctions() {
+        try {
+            const code = (await provider.getCode(contractAddress)).toLowerCase();
+            if (code === "0x") {
+                showToast("❌ No contract at this address on the current network. Switch MetaMask to BNB Smart Chain Testnet.", "error");
+                return;
+            }
+            const missing = Object.values(ESCROW_FUNCTIONS)
+                .filter(name => !code.includes(contract.interface.getSighash(name).slice(2)));
+            if (missing.length) {
+                console.warn("[AgentSeal] Not found in contract bytecode:", missing.map(n => contract.interface.getFunction(n).format()));
+                showToast(`⚠️ Contract may not support: ${missing.join(", ")}. Check ESCROW_FUNCTIONS in the script.`, "error");
+            }
+        } catch (err) {
+            console.warn("[AgentSeal] Could not verify contract functions:", err);
+        }
+    }
+
+    // Re-render buttons when the user switches MetaMask account; reload on network change
+    if (window.ethereum && typeof window.ethereum.on === 'function') {
+        window.ethereum.on('accountsChanged', (accounts) => {
+            if (!contract) return; // wallet not connected to the page yet
+            if (!accounts || accounts.length === 0) { window.location.reload(); return; }
+            currentAccount = accounts[0].toLowerCase();
+            const checksummed = ethers.utils.getAddress(accounts[0]);
+            document.getElementById('walletInfo').innerText = `${checksummed.substring(0, 6)}...${checksummed.substring(38)}`;
+            loadTasks();
+        });
+        window.ethereum.on('chainChanged', () => window.location.reload());
+    }
+
     // ---------- Interaction FX ----------
     // Click ripple on buttons
     document.addEventListener('click', (e) => {
-        const btn = e.target.closest('.btn-primary, .btn-connect');
+        const btn = e.target.closest('.btn-primary, .btn-connect, .btn-action');
         if (!btn) return;
         const rect = btn.getBoundingClientRect();
         const size = Math.max(rect.width, rect.height);
